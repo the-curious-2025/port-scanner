@@ -29,7 +29,7 @@ python port_scanner.py example.com --common-ports
 - `--port-range START END` (default: `1 1000`)
 - `--threads` worker count (default: `50`)
 - `--timeout` socket timeout in seconds (default: `2`)
-- `--common-ports` scan a short predefined list
+- `--common-ports` scan only 21, 22, 80, 443, 3306, 5432, 8000, 8080 and 9000
 
 ## Example output
 

@@ -11,6 +11,8 @@ import threading
 from datetime import datetime
 from queue import Queue
 
+COMMON_PORTS = [21, 22, 80, 443, 3306, 5432, 8000, 8080, 9000]
+
 class PortScanner:
     def __init__(self, host, threads=50, timeout=2):
         self.host = host
@@ -119,7 +121,7 @@ Examples:
     parser.add_argument('--threads', type=int, default=50, help='Number of threads (default: 50)')
     parser.add_argument('--timeout', type=float, default=2, help='Socket timeout in seconds (default: 2)')
     parser.add_argument('--common-ports', action='store_true',
-                        help='Scan only common ports (21, 22, 80, 443, 3306, 5432, 8080)')
+                        help='Scan only common ports (' + ', '.join(map(str, COMMON_PORTS)) + ')')
 
     args = parser.parse_args()
 
@@ -143,8 +145,7 @@ Examples:
 
     try:
         if args.common_ports:
-            common_ports = [21, 22, 80, 443, 3306, 5432, 8000, 8080, 9000]
-            scanner.scan_ports(common_ports, "for common ports")
+            scanner.scan_ports(COMMON_PORTS, "for common ports")
         else:
             start_port, end_port = args.port_range
             if start_port > end_port:
