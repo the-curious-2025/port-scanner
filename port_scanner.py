@@ -22,27 +22,28 @@ class PortScanner:
 
     def scan_port(self, port):
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-                sock.settimeout(self.timeout)
-                result = sock.connect_ex((self.host, port))
+            sock = socket.create_connection((self.host, port), timeout=self.timeout)
+        except OSError:
+            return
 
-            if result == 0:
-                banner = self.grab_banner(port)
-                with self.lock:
-                    self.open_ports.append((port, banner))
-        except socket.error:
-            pass
+        # read the banner over the same connection instead of connecting twice
+        with sock:
+            banner = self.grab_banner(sock)
+        with self.lock:
+            self.open_ports.append((port, banner))
 
-    def grab_banner(self, port):
+    def grab_banner(self, sock):
+        # services like SSH, FTP and SMTP greet first: listen briefly before
+        # sending anything, then nudge with an empty line if they stay quiet
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(min(self.timeout, 1.0))
+            try:
+                banner = sock.recv(1024)
+            except socket.timeout:
                 sock.settimeout(self.timeout)
-                sock.connect((self.host, port))
-                try:
-                    sock.sendall(b"\r\n")
-                except OSError:
-                    pass
-                banner = sock.recv(1024).decode(errors="ignore").strip()
+                sock.sendall(b"\r\n")
+                banner = sock.recv(1024)
+            banner = banner.decode(errors="ignore").strip()
             return banner if banner else "Service not identified"
         except OSError:
             return "Service not identified"
