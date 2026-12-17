@@ -53,35 +53,40 @@ class PortScanner:
             if port is None:
                 break
             self.scan_port(port)
-            self.queue.task_done()
 
-    def scan_range(self, start_port, end_port):
-        print(f"Starting scan on {self.host} from port {start_port} to {end_port}")
+    def scan_ports(self, ports, description):
+        print(f"Starting scan on {self.host} {description}")
         print(f"Threads: {self.threads}, Timeout: {self.timeout}s")
         print("-" * 60)
 
         start_time = datetime.now()
 
+        for port in ports:
+            self.queue.put(port)
+        # one stop marker per worker, queued after the ports, so each worker
+        # leaves once the ports run out
+        for _ in range(self.threads):
+            self.queue.put(None)
+
+        # daemon threads, so Ctrl+C can end the program without waiting for
+        # every pending connection to time out
         thread_list = []
-        for i in range(self.threads):
-            t = threading.Thread(target=self.worker)
+        for _ in range(self.threads):
+            t = threading.Thread(target=self.worker, daemon=True)
             t.start()
             thread_list.append(t)
 
-        for port in range(start_port, end_port + 1):
-            self.queue.put(port)
-
-        self.queue.join()
-
-        for i in range(self.threads):
-            self.queue.put(None)
+        # join with a short timeout: a plain join() can't be interrupted by
+        # Ctrl+C on every platform
         for t in thread_list:
-            t.join()
+            while t.is_alive():
+                t.join(0.2)
 
-        end_time = datetime.now()
-        duration = end_time - start_time
-
+        duration = datetime.now() - start_time
         self.print_results(duration)
+
+    def scan_range(self, start_port, end_port):
+        self.scan_ports(range(start_port, end_port + 1), f"from port {start_port} to {end_port}")
 
     def print_results(self, duration):
         print("-" * 60)
@@ -133,47 +138,24 @@ Examples:
 
     print(f"Resolved {args.host} -> {resolved_host}")
 
-    if args.common_ports:
-        common_ports = [21, 22, 80, 443, 3306, 5432, 8000, 8080, 9000]
-        scanner = PortScanner(resolved_host, args.threads, args.timeout)
-        for port in common_ports:
-            scanner.queue.put(port)
+    scanner = PortScanner(resolved_host, args.threads, args.timeout)
 
-        print(f"Starting scan on {args.host} ({resolved_host}) for common ports")
-        print(f"Threads: {args.threads}, Timeout: {args.timeout}s")
-        print("-" * 60)
-
-        start_time = datetime.now()
-        threads = []
-        for _ in range(args.threads):
-            t = threading.Thread(target=scanner.worker)
-            t.start()
-            threads.append(t)
-
-        scanner.queue.join()
-
-        for _ in range(args.threads):
-            scanner.queue.put(None)
-        for thread in threads:
-            thread.join()
-
-        duration = datetime.now() - start_time
-        scanner.print_results(duration)
-    else:
-        start_port, end_port = args.port_range
-        if start_port > end_port:
-            print("Start port must be less than or equal to end port")
-            sys.exit(1)
-        if start_port < 1 or end_port > 65535:
-            print("Port range must be between 1 and 65535")
-            sys.exit(1)
-
-        scanner = PortScanner(resolved_host, args.threads, args.timeout)
-        try:
+    try:
+        if args.common_ports:
+            common_ports = [21, 22, 80, 443, 3306, 5432, 8000, 8080, 9000]
+            scanner.scan_ports(common_ports, "for common ports")
+        else:
+            start_port, end_port = args.port_range
+            if start_port > end_port:
+                print("Start port must be less than or equal to end port")
+                sys.exit(1)
+            if start_port < 1 or end_port > 65535:
+                print("Port range must be between 1 and 65535")
+                sys.exit(1)
             scanner.scan_range(start_port, end_port)
-        except KeyboardInterrupt:
-            print("\nScan interrupted by user")
-            sys.exit(130)
+    except KeyboardInterrupt:
+        print("\nScan interrupted by user")
+        sys.exit(130)
 
 if __name__ == '__main__':
     main()
